@@ -289,6 +289,12 @@ class MetadataPage(QWidget):
         find.lay.addWidget(self.combo)
         self.index_lbl = muted("")
         find.lay.addWidget(self.index_lbl)
+        self.index_bar = QProgressBar()
+        self.index_bar.setTextVisible(False)
+        self.index_bar.hide()
+        find.lay.addWidget(self.index_bar)
+        self.dump_btn = Button("Download / update dump", "outlined", command=self.update_dump, compact=True)
+        find.lay.addWidget(self.dump_btn)
         rl.addWidget(find)
 
         # ---- form tools
@@ -358,7 +364,7 @@ class MetadataPage(QWidget):
             act.addWidget(w)
         rl.addLayout(act)
 
-        self._lockable = [self.open_folder_btn, self.open_files_btn, self.db_btn, self.import_btn,
+        self._lockable = [self.dump_btn, self.open_folder_btn, self.open_files_btn, self.db_btn, self.import_btn,
                           self.undo_btn, self.settings_btn, self.files, self.title, self.refetch_btn,
                           self.fetch_btn, self.combo, self.copy_all_btn, self.clear_all_btn,
                           self.web_btn, self.do_all_btn, self.insert_btn, self.bulk,
@@ -380,16 +386,41 @@ class MetadataPage(QWidget):
         if not self._index_started:                  # warm up the dump index while the user looks around
             self._index_started = True
             self.index_lbl.setText("Loading series index...")
-            self._run(dump.ensure_loaded, self._index_done)
+            self.dump_btn.setEnabled(False)
+            self._run(dump.ensure_loaded, self._index_done,
+                      lambda *a: self.post(self._index_progress, *a))
+
+    def _index_progress(self, cur: int, total: int, text: str):
+        self.index_lbl.setText(f"{text}...")
+        self.index_bar.setRange(0, 1000)
+        self.index_bar.setValue(cur * 1000 // max(total, 1))
+        self.index_bar.show()
+
+    def update_dump(self):
+        self.set_busy(True, "Connecting to MangaBaka...", cancellable=True)
+        self._run(dump.download_dump, self._dump_done,
+                  lambda *a: self.post(self.progress, *a), self.cancel_ev)
+
+    def _dump_done(self, count, err):
+        self.set_busy(False)
+        if isinstance(err, dump.DownloadCancelled):
+            self.say("Download cancelled.")
+        elif err:
+            self.say(f"Could not update the dump: {err}")
+        else:
+            self._index_done(count, None)
+            self.say("Dump updated.")
 
     def _index_done(self, count, err):
+        self.index_bar.hide()
+        self.dump_btn.setEnabled(not self.busy)
         if err:
             self.index_lbl.setText(f"Could not read series.jsonl: {err}")
         elif count:
             self.index_lbl.setText(f"Series index ready: {count:,} series.")
         else:
-            self.index_lbl.setText("series.jsonl was not found, so Fetch can't search. Put it next to "
-                                   "the exe (saved series still work).")
+            self.index_lbl.setText("series.jsonl was not found, so Fetch can't search. Use Download below "
+                                   "(saved series still work).")
 
     # ================================================================== threads
     def post(self, fn, *args):
@@ -446,8 +477,12 @@ class MetadataPage(QWidget):
             self.load_items(paths)
 
     def browse_folder(self):
-        folder = QFileDialog.getExistingDirectory(self, "Select a folder containing CBZs",
-                                                  self.start_dir())
+        folder = self.app.folder_value()      # the shared parent folder; ask only if it isn't set
+        if not folder or not os.path.isdir(folder):
+            folder = QFileDialog.getExistingDirectory(self, "Select a folder containing CBZs",
+                                                      self.start_dir())
+            if folder:
+                self.app.folder.setText(os.path.normpath(folder))
         if folder:
             self.last_folder = folder
             self.load_items([folder])
