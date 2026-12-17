@@ -153,6 +153,7 @@ class MetadataPage(QWidget):
     def __init__(self, app, saved: dict):
         super().__init__()
         self.app = app
+        self._indexing = False
         self.q: queue.Queue = queue.Queue()
         self.cancel_ev = threading.Event()
         self.setAcceptDrops(True)
@@ -293,8 +294,6 @@ class MetadataPage(QWidget):
         self.index_bar.setTextVisible(False)
         self.index_bar.hide()
         find.lay.addWidget(self.index_bar)
-        self.dump_btn = Button("Download / update dump", "outlined", command=self.update_dump, compact=True)
-        find.lay.addWidget(self.dump_btn)
         rl.addWidget(find)
 
         # ---- form tools
@@ -364,7 +363,7 @@ class MetadataPage(QWidget):
             act.addWidget(w)
         rl.addLayout(act)
 
-        self._lockable = [self.dump_btn, self.open_folder_btn, self.open_files_btn, self.db_btn, self.import_btn,
+        self._lockable = [self.open_folder_btn, self.open_files_btn, self.db_btn, self.import_btn,
                           self.undo_btn, self.settings_btn, self.files, self.title, self.refetch_btn,
                           self.fetch_btn, self.combo, self.copy_all_btn, self.clear_all_btn,
                           self.web_btn, self.do_all_btn, self.insert_btn, self.bulk,
@@ -386,7 +385,7 @@ class MetadataPage(QWidget):
         if not self._index_started:                  # warm up the dump index while the user looks around
             self._index_started = True
             self.index_lbl.setText("Loading series index...")
-            self.dump_btn.setEnabled(False)
+            self._indexing = True
             self._run(dump.ensure_loaded, self._index_done,
                       lambda *a: self.post(self._index_progress, *a))
 
@@ -413,13 +412,13 @@ class MetadataPage(QWidget):
 
     def _index_done(self, count, err):
         self.index_bar.hide()
-        self.dump_btn.setEnabled(not self.busy)
+        self._indexing = False
         if err:
             self.index_lbl.setText(f"Could not read series.jsonl: {err}")
         elif count:
             self.index_lbl.setText(f"Series index ready: {count:,} series.")
         else:
-            self.index_lbl.setText("series.jsonl was not found, so Fetch can't search. Use Download below "
+            self.index_lbl.setText("series.jsonl was not found, so Fetch can't search. Download it in Settings "
                                    "(saved series still work).")
 
     # ================================================================== threads
@@ -1352,7 +1351,8 @@ class MetadataPage(QWidget):
 
     # ================================================================== settings
     def open_settings(self):
-        dlg = SettingsDialog(self, self.backup, self.use_folder_name, self.threads)
+        dlg = SettingsDialog(self, self.backup, self.use_folder_name, self.threads,
+                             can_update=not self._indexing)
         dlg.exec()
         if dlg.result is None:
             return
@@ -1363,6 +1363,8 @@ class MetadataPage(QWidget):
             self.use_folder_name = dlg.result["folder_name"]
             self._folder_mode_changed()
         self.app.persist()
+        if dlg.update_dump:
+            self.update_dump()
 
     def _folder_mode_changed(self):
         """Series titles come from folder names now (or file names): refresh what is on screen."""
