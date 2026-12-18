@@ -23,13 +23,19 @@ jobs:
           cache-dependency-path: requirements.txt
 
       - name: Install dependencies
-        run: python -m pip install -r requirements.txt pyinstaller
+        run: python -m pip install -r requirements.txt pyinstaller pytest
 
       - name: Check that the app imports
         shell: bash
         env:
           QT_QPA_PLATFORM: offscreen
         run: python -c "import app"
+
+      - name: Run tests
+        shell: bash
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest -q
 
       - name: Build MangaToolkit.exe
         shell: bash
