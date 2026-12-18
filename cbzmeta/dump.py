@@ -10,9 +10,12 @@ import json
 import os
 import pickle
 import re
+import tarfile
 import threading
 import unicodedata
 from functools import lru_cache
+
+import requests
 
 from settings import BASE_DIR, DATA_DIR
 from cbzmeta.constants import *  # noqa: F401,F403  (patterns, field lists, tunables)
@@ -62,12 +65,15 @@ def _save_index_to_cache(index):
         log.warning(f"Could not write index cache: {e}")
 
 
-def _build_index() -> list:
+def _build_index(progress=None) -> list:
     index = []
+    total = os.path.getsize(DUMP_PATH)
     # binary mode so the byte offset of every line is exact
     with open(DUMP_PATH, 'rb') as f:
         offset = 0
-        for line in f:
+        for number, line in enumerate(f):
+            if progress and number % 2000 == 0:
+                progress(offset, total, "Indexing series")
             if not line.strip():
                 offset += len(line)
                 continue
@@ -93,7 +99,7 @@ def is_available() -> bool:
     return os.path.exists(DUMP_PATH)
 
 
-def ensure_loaded() -> int:
+def ensure_loaded(progress=None) -> int:
     """Load the index once (slow the first time the dump changes). Returns how many series it holds,
     0 when series.jsonl is missing or unreadable. Safe to call from any thread."""
     global local_dump, _loaded
@@ -109,7 +115,7 @@ def ensure_loaded() -> int:
         else:
             log.info("Building lightweight memory index from dump (first run or dump changed)...")
             try:
-                local_dump = _build_index()
+                local_dump = _build_index(progress)
             except Exception as e:  # noqa: BLE001
                 log.error(f"Failed to load local dump: {e}")
                 return 0
@@ -117,6 +123,61 @@ def ensure_loaded() -> int:
             _save_index_to_cache(local_dump)
         _loaded = True
         return len(local_dump)
+
+
+DUMP_URL = "https://api.mangabaka.org/v1/database/series.jsonl.tar.gz"
+
+
+class DownloadCancelled(Exception):
+    pass
+
+
+def download_dump(progress, cancel) -> int:
+    """Download the newest dump, swap it in and re-index. The old file stays until the new one is complete.
+    progress(current, total, text); cancel is a threading.Event. Returns the series count."""
+    global DUMP_PATH, _loaded, local_dump, _merge_map_cache
+    target = os.path.join(DATA_DIR, "series.jsonl")
+    archive, partial = target + ".tar.gz.part", target + ".part"
+
+    def check():
+        if cancel.is_set():
+            raise DownloadCancelled()
+
+    def copy(src, out, total, text, size_of):
+        while True:
+            check()
+            chunk = src.read(1 << 20)
+            if not chunk:
+                return
+            out.write(chunk)
+            done = size_of(out)
+            progress(done * 1000 // max(total, 1), 1000, f"{text} {done / 1e6:,.0f} / {total / 1e6:,.0f} MB")
+
+    try:
+        with requests.get(DUMP_URL, stream=True, timeout=60) as r:
+            r.raise_for_status()
+            total = int(r.headers.get("Content-Length") or 0)
+            with open(archive, "wb") as out:
+                copy(r.raw, out, total, "Downloading", lambda f: f.tell())
+        # a truncated download fails here (gzip checks length and CRC)
+        with tarfile.open(archive, "r:gz") as tar:
+            for member in tar:
+                if member.isfile() and member.name.endswith(".jsonl"):
+                    with tar.extractfile(member) as src, open(partial, "wb") as out:
+                        copy(src, out, member.size, "Unpacking", lambda f: f.tell())
+                    break
+            else:
+                raise ValueError("The download has no .jsonl file in it.")
+        check()
+        with _load_lock:
+            os.replace(partial, target)
+            DUMP_PATH = target
+            _loaded, local_dump, _merge_map_cache = False, [], None
+    finally:
+        for path in (archive, partial):
+            if os.path.exists(path):
+                os.remove(path)
+    return ensure_loaded(progress)
 
 
 def normalize_romaji_cached(text, cache={}):
