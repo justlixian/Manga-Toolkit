@@ -73,7 +73,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: MangaToolkit-windows
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           name: Manga Toolkit ${{ github.ref_name }}
           files: MangaToolkit.exe
