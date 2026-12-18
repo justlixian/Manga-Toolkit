@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.build_venv/
+
+# PyInstaller
+build/
+dist/
+*.spec
+
+# Files the app creates next to itself
+config.json
+error.log
+cbz_metadata.log
+series.db
+series.db-shm
+series.db-wal
+series_index.cache
+undo_last.json
+series.jsonl
+*.bak
+
+*.tmp
+.pytest_cache/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

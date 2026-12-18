@@ -18,6 +18,10 @@ Light and dark themes, and the window position, size and settings are remembered
 Grab `MangaToolkit.exe` from the [Releases](../../releases) page, or from the latest successful run under
 the **Actions** tab (artifact `MangaToolkit-windows`). No install is needed.
 
+**Windows SmartScreen:** the exe is not code-signed, so Windows may show "Windows protected your PC" the
+first time. Click **More info**, then **Run anyway**. You can also build the exe yourself from source
+(below) and compare it to the one on the Releases page.
+
 ## Run from source
 
 Needs Python 3.10 or newer.
@@ -27,12 +31,15 @@ pip install -r requirements.txt
 python main.py
 ```
 
+Dependencies are pinned to exact versions. Dependabot opens a pull request for each update, and the
+build and tests run on it before you merge.
+
 ## Build the exe
 
 On Windows, double-click `build.bat`, or run:
 
 ```bash
-pip install -r requirements.txt pyinstaller
+pip install -r requirements-dev.txt
 build.bat
 ```
 
@@ -40,12 +47,22 @@ The result is `dist\MangaToolkit.exe`. For AVIF image support in the Editor, als
 `pillow-avif-plugin` before building. `build.bat` picks it up automatically.
 
 GitHub Actions builds the exe on every push and pull request (see `.github/workflows/build.yml`).
-Pushing a tag such as `v1.0.0` also attaches it to a GitHub release:
+Pushing a tag such as `v1.0.0` also attaches it to a GitHub release.
+
+## Releasing
+
+The version lives in one file, `version.py`. It is shown in the window title and the workflow names the
+release after the tag.
+
+1. Change `__version__` in `version.py` and commit.
+2. Tag that commit and push the tag:
 
 ```bash
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.0.1
+git push origin v1.0.1
 ```
+
+The build fails if the tag doesn't match `version.py`, so the two can't drift apart.
 
 ## Using the Metadata screen
 
@@ -72,7 +89,7 @@ archive doesn't pass the check. The shared code is in `safezip.py` and covered b
 Run the tests with:
 
 ```bash
-pip install pytest
+pip install -r requirements-dev.txt
 python -m pytest
 ```
 
@@ -95,6 +112,7 @@ Everything lives next to the exe. If that folder is read-only, `%APPDATA%\MangaT
 main.py          entry point
 app.py           main window and screen switcher
 settings.py      paths and config.json
+version.py       the app version
 theme.py         Material You colours and stylesheet
 chapterlib.py    rename / merge / missing-chapter logic
 mangadex.py      MangaDex cover lookup and download
@@ -105,3 +123,7 @@ safezip.py       verified, atomic .cbz writes shared by all screens
 tests/           pytest tests
 ui/              shared widgets and icons
 ```
+
+## License
+
+[MIT](LICENSE)

@@ -1,7 +1,7 @@
 @echo off
 cd /d "%~dp0"
 echo Installing requirements...
-python -m pip install -r requirements.txt pyinstaller
+python -m pip install -r requirements-dev.txt
 if errorlevel 1 goto :fail
 
 set EXTRA=

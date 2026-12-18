@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QHBoxLayout
 import settings
 import theme
 from cbzmeta.page import MetadataPage
+from version import __version__
 from chapterlib import SCAN_STOP
 from editor.tab import EditorPage
 from tabs.covers import CoversPage
@@ -41,7 +42,7 @@ MIN_W, MIN_H = 980, 700
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Manga Toolkit")
+        self.setWindowTitle(f"Manga Toolkit {__version__}")
         self.setWindowIcon(QIcon(settings.resource_path("icon.ico")))
         self.cfg = settings.load_config()
         self.setMinimumSize(MIN_W, MIN_H)
