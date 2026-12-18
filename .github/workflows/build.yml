@@ -56,7 +56,7 @@ jobs:
             --exclude-module PySide6.QtPdf --exclude-module PySide6.QtNetwork \
             main.py
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: MangaToolkit-windows
           path: dist/MangaToolkit.exe
