@@ -62,6 +62,20 @@ Typical flow:
 
 Choose "Different per file" if the folder holds several series.
 
+## Safe writes
+
+Every screen that changes a `.cbz` (Editor save, Metadata insert and undo, Rename & Merge) builds the new
+archive in a hidden temp file next to the original, checks it, and only then swaps it in. The original is
+left untouched if the disk is full, the file is open in another program, the app crashes, or the new
+archive doesn't pass the check. The shared code is in `safezip.py` and covered by `tests/`.
+
+Run the tests with:
+
+```bash
+pip install pytest
+python -m pytest
+```
+
 ## Files the app creates
 
 Everything lives next to the exe. If that folder is read-only, `%APPDATA%\MangaToolkit` is used instead.
@@ -87,5 +101,7 @@ mangadex.py      MangaDex cover lookup and download
 tabs/            Rename & Merge, Find Missing, Covers screens
 editor/          Editor screen (page grid, imaging, panels)
 cbzmeta/         Metadata screen (dump index, matching, ComicInfo.xml)
+safezip.py       verified, atomic .cbz writes shared by all screens
+tests/           pytest tests
 ui/              shared widgets and icons
 ```

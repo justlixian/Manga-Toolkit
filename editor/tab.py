@@ -17,6 +17,7 @@ from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QFileDialog, QFrame, QHBoxLayout, QLabel, QMessageBox, QProgressBar,
                                QStackedWidget, QVBoxLayout, QWidget)
 
+import safezip
 from editor.grid import PageGrid
 from editor.imaging import analyze_image
 from editor.model import IMAGE_EXTENSIONS, Page, is_suspect, recompute_flags
@@ -641,16 +642,23 @@ class EditorPage(QWidget):
         dirty = names != sorted(names, key=natural_key)
         width = max(3, len(str(len(pages))))
         page_names = set(names)
-        with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as z:
-            for i, p in enumerate(pages, 1):
-                arc = f"{i:0{width}d}{os.path.splitext(p.name)[1]}" if dirty else p.name
-                z.write(p.path, arcname=arc)
-            for root_, _dirs, files in os.walk(self.temp_dir):
-                for f in files:
-                    if root_ == self.temp_dir and f in page_names:
-                        continue
-                    full = os.path.join(root_, f)
-                    z.write(full, arcname=os.path.relpath(full, self.temp_dir).replace(os.sep, "/"))
+        needed = sum(os.path.getsize(os.path.join(r, f)) for r, _d, fs in os.walk(self.temp_dir) for f in fs)
+        # built beside the original and swapped in only once it checks out, so a failed save
+        # (full disk, file open elsewhere, crash) never damages the chapter
+        with safezip.atomic_zip(dest, needed=needed, full=True) as job:
+            with zipfile.ZipFile(job.path, "w", zipfile.ZIP_DEFLATED) as z:
+                for i, p in enumerate(pages, 1):
+                    arc = f"{i:0{width}d}{os.path.splitext(p.name)[1]}" if dirty else p.name
+                    z.write(p.path, arcname=arc)
+                    job.expect.append(arc)
+                for root_, _dirs, files in os.walk(self.temp_dir):
+                    for f in files:
+                        if root_ == self.temp_dir and f in page_names:
+                            continue
+                        full = os.path.join(root_, f)
+                        arc = os.path.relpath(full, self.temp_dir).replace(os.sep, "/")
+                        z.write(full, arcname=arc)
+                        job.expect.append(arc)
 
     # ---------------------------------------------------------------- selection
     def _sync_selection_ui(self):

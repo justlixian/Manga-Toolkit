@@ -87,11 +87,9 @@ class AliasEditorDialog(Dialog):
 class SettingsDialog(Dialog):
     """Write options. `result` is a dict of the new values, or None if cancelled."""
 
-    def __init__(self, parent, backup: bool, folder_name: bool, threads: int,
-                 can_update: bool = True):
+    def __init__(self, parent, backup: bool, folder_name: bool, threads: int):
         super().__init__(parent, "Metadata settings", 460)
         self.result: dict | None = None
-        self.update_dump = False
         self.backup = Switch("Keep a .bak copy of each file before writing", backup)
         self.folder = Switch("Use the folder name as the series title", folder_name)
         self.threads = Stepper("Write threads (0 = automatic)", threads, 0, MAX_THREADS)
@@ -99,10 +97,6 @@ class SettingsDialog(Dialog):
         self.lay.addWidget(self.folder)
         self.lay.addSpacing(4)
         self.lay.addWidget(self.threads)
-        self.lay.addSpacing(8)
-        dump_btn = Button("Download / update dump", "outlined", command=self.save_and_update)
-        dump_btn.setEnabled(can_update)
-        self.lay.addWidget(dump_btn)
         row = QHBoxLayout()
         row.addStretch()
         row.addWidget(Button("Cancel", "text", command=self.reject))
@@ -111,10 +105,6 @@ class SettingsDialog(Dialog):
         row.addWidget(ok)
         self.lay.addSpacing(14)
         self.lay.addLayout(row)
-
-    def save_and_update(self):
-        self.update_dump = True
-        self.save()
 
     def save(self):
         self.result = {"backup": self.backup.isChecked(), "folder_name": self.folder.isChecked(),

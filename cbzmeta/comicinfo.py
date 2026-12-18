@@ -11,6 +11,7 @@ import zipfile
 
 import requests
 
+import safezip
 from settings import DATA_DIR
 from cbzmeta.constants import BACKUP_BEFORE_WRITE, IMAGE_EXTENSIONS
 from cbzmeta.log import log
@@ -70,19 +71,18 @@ def remember_for_undo(cbz_path, old):
             json.dump(UNDO_LOG, f)
 
 def write_comicinfo(cbz_path, data):
-    """Replace (or with data=None, remove) ComicInfo.xml via a temp file."""
-    temp_path = cbz_path + ".tmp"
-    try:
-        with zipfile.ZipFile(cbz_path) as src, zipfile.ZipFile(temp_path, "w") as dst:
-            for item in src.infolist():
-                if item.filename != "ComicInfo.xml":
-                    dst.writestr(item, src.read(item.filename))
+    """Replace (or with data=None, remove) ComicInfo.xml. The original is only swapped out after the new
+    archive has been written and checked."""
+    with zipfile.ZipFile(cbz_path) as src:
+        kept = [i for i in src.infolist() if i.filename != "ComicInfo.xml"]
+    with safezip.atomic_zip(cbz_path, full=True) as job:
+        with zipfile.ZipFile(cbz_path) as src, zipfile.ZipFile(job.path, "w") as dst:
+            for item in kept:
+                dst.writestr(item, src.read(item.filename))
+                job.expect.append(item.filename)
             if data is not None:
                 dst.writestr("ComicInfo.xml", data, compress_type=zipfile.ZIP_DEFLATED)
-        os.replace(temp_path, cbz_path)
-    finally:
-        if os.path.exists(temp_path):
-            os.remove(temp_path)
+                job.expect.append("ComicInfo.xml")
 
 CREDIT_CACHE = {}
 
@@ -123,42 +123,42 @@ def fetch_anilist_credits(web):
     return CREDIT_CACHE[media_id]
 
 def insert_comicinfo_into_cbz(cbz_path, xml_data):
-    """Insert ComicInfo.xml into a CBZ safely (always works on a temp copy, then swaps it in)."""
-    temp_path = cbz_path + '.tmp'
+    """Insert ComicInfo.xml into a CBZ safely: the new archive is built beside the original, checked,
+    then swapped in. A failure at any point leaves the original untouched."""
     try:
         old = read_comicinfo(cbz_path)
-        xml_data = merge_comicinfo(old, xml_data)
-        remember_for_undo(cbz_path, old)
-        if OPTIONS["backup"]:
-            shutil.copy2(cbz_path, cbz_path + '.bak')
-
+        payload = merge_comicinfo(old, xml_data).encode('utf-8')
         with zipfile.ZipFile(cbz_path, 'r') as original:
-            has_comicinfo = any(item.filename == "ComicInfo.xml" for item in original.infolist())
+            names = [item.filename for item in original.infolist()]
+        has_comicinfo = "ComicInfo.xml" in names
+        if OPTIONS["backup"]:
+            safezip.backup(cbz_path)
 
-        if not has_comicinfo:
-            # Fast path: raw file copy, then append one entry. No image is decompressed/recompressed.
-            shutil.copyfile(cbz_path, temp_path)
-            with zipfile.ZipFile(temp_path, 'a', compression=zipfile.ZIP_DEFLATED) as new_zip:
-                new_zip.writestr("ComicInfo.xml", xml_data.encode('utf-8'))
-        else:
-            # An existing ComicInfo.xml has to be replaced, which needs a full rewrite
-            with zipfile.ZipFile(cbz_path, 'r') as original:
-                with zipfile.ZipFile(temp_path, 'w', compression=zipfile.ZIP_DEFLATED) as new_zip:
-                    for item in original.infolist():
-                        if item.filename != "ComicInfo.xml":
-                            data = original.read(item.filename)
-                            new_zip.writestr(item, data)
-                    new_zip.writestr("ComicInfo.xml", xml_data.encode('utf-8'))
-        
-        os.replace(temp_path, cbz_path)
+        with safezip.atomic_zip(cbz_path, full=has_comicinfo) as job:
+            if not has_comicinfo:
+                # Fast path: raw file copy, then append one entry. No image is decompressed/recompressed.
+                shutil.copyfile(cbz_path, job.path)
+                with zipfile.ZipFile(job.path, 'a', compression=zipfile.ZIP_DEFLATED) as new_zip:
+                    new_zip.writestr("ComicInfo.xml", payload)
+                job.expect.extend(names + ["ComicInfo.xml"])
+            else:
+                # An existing ComicInfo.xml has to be replaced, which needs a full rewrite
+                with zipfile.ZipFile(cbz_path, 'r') as original:
+                    with zipfile.ZipFile(job.path, 'w', compression=zipfile.ZIP_DEFLATED) as new_zip:
+                        for item in original.infolist():
+                            if item.filename != "ComicInfo.xml":
+                                new_zip.writestr(item, original.read(item.filename))
+                                job.expect.append(item.filename)
+                        new_zip.writestr("ComicInfo.xml", payload)
+                        job.expect.append("ComicInfo.xml")
+            # read the new ComicInfo.xml back before anything is swapped in
+            with zipfile.ZipFile(job.path) as check:
+                ET.fromstring(check.read("ComicInfo.xml"))
+
+        remember_for_undo(cbz_path, old)         # only once the write really happened
         log.info(f"Successfully inserted metadata into {cbz_path}")
     except Exception as e:
         log.error(f"Failed to insert metadata into {cbz_path}: {e}")
-        if os.path.exists(temp_path):
-            try:
-                os.remove(temp_path)
-            except OSError:
-                pass
         raise
 
 def count_pages_in_cbz(path):

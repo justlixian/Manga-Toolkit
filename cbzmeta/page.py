@@ -153,7 +153,6 @@ class MetadataPage(QWidget):
     def __init__(self, app, saved: dict):
         super().__init__()
         self.app = app
-        self._indexing = False
         self.q: queue.Queue = queue.Queue()
         self.cancel_ev = threading.Event()
         self.setAcceptDrops(True)
@@ -290,10 +289,6 @@ class MetadataPage(QWidget):
         find.lay.addWidget(self.combo)
         self.index_lbl = muted("")
         find.lay.addWidget(self.index_lbl)
-        self.index_bar = QProgressBar()
-        self.index_bar.setTextVisible(False)
-        self.index_bar.hide()
-        find.lay.addWidget(self.index_bar)
         rl.addWidget(find)
 
         # ---- form tools
@@ -385,41 +380,16 @@ class MetadataPage(QWidget):
         if not self._index_started:                  # warm up the dump index while the user looks around
             self._index_started = True
             self.index_lbl.setText("Loading series index...")
-            self._indexing = True
-            self._run(dump.ensure_loaded, self._index_done,
-                      lambda *a: self.post(self._index_progress, *a))
-
-    def _index_progress(self, cur: int, total: int, text: str):
-        self.index_lbl.setText(f"{text}...")
-        self.index_bar.setRange(0, 1000)
-        self.index_bar.setValue(cur * 1000 // max(total, 1))
-        self.index_bar.show()
-
-    def update_dump(self):
-        self.set_busy(True, "Connecting to MangaBaka...", cancellable=True)
-        self._run(dump.download_dump, self._dump_done,
-                  lambda *a: self.post(self.progress, *a), self.cancel_ev)
-
-    def _dump_done(self, count, err):
-        self.set_busy(False)
-        if isinstance(err, dump.DownloadCancelled):
-            self.say("Download cancelled.")
-        elif err:
-            self.say(f"Could not update the dump: {err}")
-        else:
-            self._index_done(count, None)
-            self.say("Dump updated.")
+            self._run(dump.ensure_loaded, self._index_done)
 
     def _index_done(self, count, err):
-        self.index_bar.hide()
-        self._indexing = False
         if err:
             self.index_lbl.setText(f"Could not read series.jsonl: {err}")
         elif count:
             self.index_lbl.setText(f"Series index ready: {count:,} series.")
         else:
-            self.index_lbl.setText("series.jsonl was not found, so Fetch can't search. Download it in Settings "
-                                   "(saved series still work).")
+            self.index_lbl.setText("series.jsonl was not found, so Fetch can't search. Put it next to "
+                                   "the exe (saved series still work).")
 
     # ================================================================== threads
     def post(self, fn, *args):
@@ -476,12 +446,8 @@ class MetadataPage(QWidget):
             self.load_items(paths)
 
     def browse_folder(self):
-        folder = self.app.folder_value()      # the shared parent folder; ask only if it isn't set
-        if not folder or not os.path.isdir(folder):
-            folder = QFileDialog.getExistingDirectory(self, "Select a folder containing CBZs",
-                                                      self.start_dir())
-            if folder:
-                self.app.folder.setText(os.path.normpath(folder))
+        folder = QFileDialog.getExistingDirectory(self, "Select a folder containing CBZs",
+                                                  self.start_dir())
         if folder:
             self.last_folder = folder
             self.load_items([folder])
@@ -1351,8 +1317,7 @@ class MetadataPage(QWidget):
 
     # ================================================================== settings
     def open_settings(self):
-        dlg = SettingsDialog(self, self.backup, self.use_folder_name, self.threads,
-                             can_update=not self._indexing)
+        dlg = SettingsDialog(self, self.backup, self.use_folder_name, self.threads)
         dlg.exec()
         if dlg.result is None:
             return
@@ -1363,8 +1328,6 @@ class MetadataPage(QWidget):
             self.use_folder_name = dlg.result["folder_name"]
             self._folder_mode_changed()
         self.app.persist()
-        if dlg.update_dump:
-            self.update_dump()
 
     def _folder_mode_changed(self):
         """Series titles come from folder names now (or file names): refresh what is on screen."""

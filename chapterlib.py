@@ -29,6 +29,7 @@ import zipfile
 from functools import lru_cache
 from pathlib import Path
 
+import safezip
 from util import natural_key
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".avif", ".jxl", ".tif", ".tiff"}
@@ -182,7 +183,7 @@ def fix_title_in_cbz(path: str, word: str, dry_run: bool):
         if z.testzip() is not None:
             remove_quiet(tmp)
             raise RuntimeError("new archive failed verification")
-    os.replace(tmp, path)
+    safezip.replace(tmp, path)
     return old, new
 
 
@@ -336,7 +337,7 @@ def merge_parts(folder: str, part_names: list[str], out_name: str,
         if not ok:
             raise RuntimeError("verification failed (image count/size mismatch)")
 
-        os.replace(tmp_path, out_path)
+        safezip.replace(tmp_path, out_path)
     except Cancelled:
         remove_quiet(tmp_path)
         emit("skipped", [f"Cancelled during merge, originals untouched (-> {out_name})", *part_names])
